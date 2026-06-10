@@ -1,0 +1,9 @@
+{
+  "name": "Yard Sale Scout Tracker",
+  "short_name": "Sale Scout",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#151515",
+  "theme_color": "#222222",
+  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]
+}

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Yard Sale Scout Tracker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#222222">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{
+  --bg:#151515;--panel:#242424;--panel2:#1b1b1b;--text:#f4f4f4;--muted:#b9b9b9;--border:#444;
+  --sign:#f4c542;--sale:#36b56f;--good:#4d8df7;--return:#9b62d9;--dead:#8a8a8a;--bad:#dc5248;--note:#f28b30;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--text);height:100vh;height:100dvh;overflow:hidden}
+button,input,textarea{font:inherit}
+button{border:0;border-radius:14px;padding:14px 12px;font-weight:800;color:white;min-height:52px;box-shadow:0 1px 0 rgba(255,255,255,.13) inset}
+button:active{transform:translateY(1px);filter:brightness(.92)}
+header{height:58px;background:#111;border-bottom:1px solid var(--border);padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:max(8px,env(safe-area-inset-top))}
+h1{font-size:17px;margin:0;line-height:1.05}.sub{font-size:12px;color:var(--muted)}
+.screen{height:100vh;height:100dvh;display:grid;grid-template-rows:auto 1fr}
+.content{overflow:auto;padding:12px 12px max(14px,env(safe-area-inset-bottom))}
+.statusCard{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:10px;display:grid;gap:8px}
+.statusTop{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+.pill{padding:5px 9px;border:1px solid var(--border);border-radius:999px;color:#fff;background:#111;white-space:nowrap}
+input,textarea{width:100%;background:#111;color:#fff;border:1px solid var(--border);border-radius:12px;padding:11px;margin-top:10px}
+textarea{min-height:76px;resize:vertical}
+.primaryActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.secondaryActions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.sign{background:var(--sign);color:#211a00}.sale{background:var(--sale);color:#03160a}.good{background:var(--good)}.return{background:var(--return)}.dead{background:var(--dead);color:#080808}.bad{background:var(--bad)}.note{background:var(--note);color:#180900}.neutral{background:#3d3d3d}.black{background:#111;border:1px solid var(--border)}.danger{background:#6f2424}
+.fullWidth{width:100%;margin-top:10px}
+.recent{margin-top:12px;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:10px}
+.recent h2{font-size:14px;margin:0 0 6px}.log{border:1px solid var(--border);border-radius:10px;padding:9px;margin:6px 0;background:var(--panel2);font-size:13px;line-height:1.25}.log span{color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:5px;border:1px solid rgba(255,255,255,.35)}
+.legend{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px;font-size:12px;color:var(--muted)}
+#mapScreen{display:none}
+#map{width:100%;height:100%;background:#333}
+.mapWrap{position:relative;min-height:0}
+.mapActions{position:absolute;z-index:500;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr 1fr;gap:8px;pointer-events:none}
+.mapActions button{pointer-events:auto}
+.modalShade{display:none;position:fixed;z-index:10000;inset:0;background:rgba(0,0,0,.7);align-items:flex-end;justify-content:center}
+.modal{width:100%;max-width:520px;background:#222;border:1px solid var(--border);border-radius:18px 18px 0 0;padding:14px 14px max(14px,env(safe-area-inset-bottom));box-shadow:0 -10px 30px rgba(0,0,0,.35)}
+.modal h2{font-size:18px;margin:0 0 6px}.modal p{margin:0 0 12px;color:var(--muted);font-size:14px}
+.modalGrid{display:grid;gap:8px}
+.headerBtns{display:flex;gap:8px;align-items:center}
+.headerBtns button{min-height:40px;padding:9px 10px;border-radius:10px}
+@media(min-width:720px){
+  .content{max-width:620px;width:100%;justify-self:center}
+  .modal{border-radius:18px;margin-bottom:20px}
+}
+</style>
+</head>
+<body>
+
+<section id="mainScreen" class="screen">
+  <header>
+    <div>
+      <h1>Yard Sale Scout</h1>
+      <div class="sub" id="markerCount">0 markers</div>
+    </div>
+    <div class="headerBtns">
+      <button class="neutral" id="openMap">Map</button>
+    </div>
+  </header>
+
+  <main class="content">
+    <div class="statusCard">
+      <div class="statusTop">
+        <div id="status">Waiting for GPS…</div>
+        <div class="pill" id="accuracy">± -- ft</div>
+      </div>
+      <input id="sessionName" placeholder="Session name, e.g. Sat Rosedale Loop">
+      <textarea id="noteText" placeholder="Optional note: tools, estate, high prices, kid stuff, old sign, good bundle, etc."></textarea>
+    </div>
+
+    <div class="primaryActions">
+      <button class="sign" data-type="Sign Here">Sign Here</button>
+      <button class="sale" data-type="Sale Here">Sale Here</button>
+      <button class="good" data-type="Good Buy Found">Good Buy Found</button>
+      <button class="return" data-type="Worth Returning">Worth Returning</button>
+      <button class="dead" data-type="Dead / Old Sign">Dead / Old Sign</button>
+      <button class="bad" data-type="Bad Stop">Bad Stop</button>
+    </div>
+
+    <button class="note fullWidth" id="dropNote">Drop Note Marker</button>
+
+    <div class="secondaryActions">
+      <button class="neutral" id="centerGps">GPS</button>
+      <button class="neutral" id="undo">Undo</button>
+      <button class="black" id="exportBtn">Export</button>
+    </div>
+
+    <div class="legend">
+      <span><span class="dot" style="background:#f4c542"></span>Sign</span>
+      <span><span class="dot" style="background:#36b56f"></span>Sale</span>
+      <span><span class="dot" style="background:#4d8df7"></span>Good Buy</span>
+      <span><span class="dot" style="background:#9b62d9"></span>Return</span>
+      <span><span class="dot" style="background:#8a8a8a"></span>Dead</span>
+      <span><span class="dot" style="background:#dc5248"></span>Bad</span>
+      <span><span class="dot" style="background:#f28b30"></span>Note</span>
+    </div>
+
+    <div class="recent">
+      <h2>Recent markers</h2>
+      <div id="recentList"></div>
+      <button class="danger fullWidth" id="clearAll">Clear All Markers</button>
+    </div>
+  </main>
+</section>
+
+<section id="mapScreen" class="screen">
+  <header>
+    <div>
+      <h1>Map View</h1>
+      <div class="sub">Tap pins for notes and Google Maps link</div>
+    </div>
+    <button class="neutral" id="backToButtons">Back</button>
+  </header>
+  <div class="mapWrap">
+    <div id="map"></div>
+    <div class="mapActions">
+      <button class="neutral" id="mapCenter">Center GPS</button>
+      <button class="black" id="mapExport">Export</button>
+    </div>
+  </div>
+</section>
+
+<div class="modalShade" id="exportModal">
+  <div class="modal">
+    <h2>Export markers</h2>
+    <p>CSV is best for route analysis here. GeoJSON is best for map software.</p>
+    <div class="modalGrid">
+      <button class="black" id="exportCsv">Export CSV</button>
+      <button class="black" id="exportJson">Export JSON</button>
+      <button class="black" id="exportGeo">Export GeoJSON</button>
+      <button class="neutral" id="closeExport">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const STORAGE="yard_sale_scout_markers_v3", OLD_STORAGE="yard_sale_scout_markers_v1", SESSION="yard_sale_scout_session_v1";
+const BAK=[35.3733,-119.0187];
+const colors={"Sign Here":"#f4c542","Sale Here":"#36b56f","Good Buy Found":"#4d8df7","Worth Returning":"#9b62d9","Dead / Old Sign":"#8a8a8a","Bad Stop":"#dc5248","Note":"#f28b30"};
+
+let markers=loadMarkers();
+let current=null,map=null,layer=null,userMarker=null,accuracyCircle=null;
+
+const el=id=>document.getElementById(id);
+const mainScreen=el("mainScreen"), mapScreen=el("mapScreen"), exportModal=el("exportModal");
+const statusEl=el("status"), accEl=el("accuracy"), countEl=el("markerCount"), sessionEl=el("sessionName"), noteEl=el("noteText"), recentEl=el("recentList");
+
+sessionEl.value=localStorage.getItem(SESSION)||"";
+sessionEl.addEventListener("input",()=>localStorage.setItem(SESSION,sessionEl.value));
+
+document.querySelectorAll("button[data-type]").forEach(b=>b.onclick=()=>addMarker(b.dataset.type));
+el("dropNote").onclick=()=>addMarker("Note");
+el("openMap").onclick=openMap;
+el("backToButtons").onclick=()=>{mapScreen.style.display="none";mainScreen.style.display="grid"};
+el("centerGps").onclick=()=>{if(current) alert("GPS locked at ±"+Math.round((current.coords.accuracy||0)*3.28084)+" ft. Open Map to view position.")};
+el("mapCenter").onclick=centerMap;
+el("undo").onclick=undoLast;
+el("clearAll").onclick=clearAll;
+el("exportBtn").onclick=openExport;
+el("mapExport").onclick=openExport;
+el("closeExport").onclick=closeExport;
+exportModal.addEventListener("click",e=>{if(e.target===exportModal)closeExport()});
+el("exportCsv").onclick=()=>{exportCsv();closeExport()};
+el("exportJson").onclick=()=>{download("yard-sale-scout-markers.json",JSON.stringify(markers,null,2),"application/json");closeExport()};
+el("exportGeo").onclick=()=>{exportGeoJson();closeExport()};
+
+renderList();
+watchGps();
+
+if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("./service-worker.js").catch(()=>{}))}
+
+function watchGps(){
+ if(!navigator.geolocation){statusEl.textContent="GPS not available on this device/browser.";return}
+ navigator.geolocation.watchPosition(pos=>{
+  current=pos;
+  const accFeet=Math.round((pos.coords.accuracy||0)*3.28084);
+  statusEl.textContent="GPS locked";
+  accEl.textContent="± "+accFeet+" ft";
+  updateUserOnMap();
+ },err=>{
+  statusEl.textContent="GPS error: "+err.message;
+ },{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
+}
+
+function addMarker(type){
+ if(!current){alert("No GPS lock yet. Wait for GPS lock, then try again.");return}
+ const c=current.coords;
+ markers.push({
+  id:crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random(),
+  type:type,
+  note:noteEl.value.trim(),
+  session:sessionEl.value.trim(),
+  lat:+c.latitude.toFixed(7),
+  lng:+c.longitude.toFixed(7),
+  accuracy_m:Math.round(c.accuracy||0),
+  timestamp:new Date().toISOString(),
+  local_time:new Date().toLocaleString()
+ });
+ noteEl.value="";
+ saveMarkers();
+ renderList();
+ if(map) renderMapMarkers();
+}
+
+function openMap(){
+ mainScreen.style.display="none";
+ mapScreen.style.display="grid";
+ if(!map) initMap();
+ setTimeout(()=>{map.invalidateSize(); if(current) centerMap();},100);
+}
+
+function initMap(){
+ map=L.map("map").setView(BAK,12);
+ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);
+ layer=L.layerGroup().addTo(map);
+ renderMapMarkers();
+ updateUserOnMap();
+}
+
+function renderMapMarkers(){
+ if(!layer) return;
+ layer.clearLayers();
+ for(const m of markers){
+  const color=colors[m.type]||colors.Note;
+  const icon=L.divIcon({className:"",html:`<div style="width:18px;height:18px;border-radius:50%;background:${color};border:2px solid white;box-shadow:0 1px 4px rgba(0,0,0,.55)"></div>`,iconSize:[18,18],iconAnchor:[9,9]});
+  const popup=`<b>${esc(m.type)}</b><br>${esc(m.local_time)}<br>${m.session?"<i>"+esc(m.session)+"</i><br>":""}${m.note?esc(m.note)+"<br>":""}Accuracy: ±${Math.round(m.accuracy_m*3.28084)} ft<br><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=${m.lat},${m.lng}">Open in Google Maps</a>`;
+  L.marker([m.lat,m.lng],{icon}).bindPopup(popup).addTo(layer);
+ }
+}
+
+function updateUserOnMap(){
+ if(!map||!current) return;
+ const lat=current.coords.latitude,lng=current.coords.longitude,acc=current.coords.accuracy||0,ll=[lat,lng];
+ if(!userMarker){
+  userMarker=L.circleMarker(ll,{radius:8,color:"#fff",weight:2,fillColor:"#111",fillOpacity:1}).addTo(map).bindPopup("Current location");
+  accuracyCircle=L.circle(ll,{radius:acc,color:"#fff",weight:1,fillOpacity:.05}).addTo(map);
+ }else{
+  userMarker.setLatLng(ll);
+  accuracyCircle.setLatLng(ll).setRadius(acc);
+ }
+}
+
+function centerMap(){
+ if(!map) return;
+ if(current) map.setView([current.coords.latitude,current.coords.longitude],16);
+ else map.setView(BAK,12);
+}
+
+function renderList(){
+ countEl.textContent=markers.length+(markers.length===1?" marker":" markers");
+ recentEl.innerHTML="";
+ const recent=[...markers].reverse().slice(0,8);
+ if(!recent.length){recentEl.innerHTML='<div class="log"><span>No markers yet.</span></div>';return}
+ for(const m of recent){
+  const div=document.createElement("div");
+  div.className="log";
+  div.innerHTML=`<b><span class="dot" style="background:${colors[m.type]||colors.Note}"></span>${esc(m.type)}</b><span>${esc(m.local_time)}</span><br>${m.session?`<span>${esc(m.session)}</span><br>`:""}${m.note?esc(m.note):"<span>No note</span>"}`;
+  recentEl.appendChild(div);
+ }
+}
+
+function undoLast(){
+ if(!markers.length) return;
+ const last=markers[markers.length-1];
+ if(confirm("Remove last marker? "+last.type+" at "+last.local_time)){
+  markers.pop();
+  saveMarkers();
+  renderList();
+  if(map) renderMapMarkers();
+ }
+}
+
+function clearAll(){
+ if(!confirm("Clear ALL saved markers on this device? Export first if you want to keep the data.")) return;
+ markers=[];
+ saveMarkers();
+ renderList();
+ if(map) renderMapMarkers();
+}
+
+function openExport(){exportModal.style.display="flex"}
+function closeExport(){exportModal.style.display="none"}
+
+function exportCsv(){
+ const h=["id","type","session","note","lat","lng","accuracy_m","timestamp","local_time"];
+ const rows=markers.map(m=>h.map(k=>csvEscape(m[k]??"")).join(","));
+ download("yard-sale-scout-markers.csv",h.join(",")+"\n"+rows.join("\n"),"text/csv");
+}
+
+function exportGeoJson(){
+ const g={type:"FeatureCollection",features:markers.map(m=>({type:"Feature",geometry:{type:"Point",coordinates:[m.lng,m.lat]},properties:{id:m.id,type:m.type,session:m.session,note:m.note,accuracy_m:m.accuracy_m,timestamp:m.timestamp,local_time:m.local_time}}))};
+ download("yard-sale-scout-markers.geojson",JSON.stringify(g,null,2),"application/geo+json");
+}
+
+function download(name,content,mime){
+ const blob=new Blob([content],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+function loadMarkers(){
+ try{
+  const v3=localStorage.getItem(STORAGE);
+  if(v3) return JSON.parse(v3);
+  const old=localStorage.getItem(OLD_STORAGE);
+  if(old){
+   const parsed=JSON.parse(old);
+   localStorage.setItem(STORAGE,JSON.stringify(parsed));
+   return parsed;
+  }
+  return [];
+ }catch{return []}
+}
+function saveMarkers(){localStorage.setItem(STORAGE,JSON.stringify(markers))}
+function csvEscape(v){return `"${String(v).replaceAll('"','""')}"`}
+function esc(s){return String(s||"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;")}
+</script>
+</body>
+</html>
